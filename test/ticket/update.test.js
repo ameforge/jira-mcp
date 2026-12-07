@@ -240,3 +240,51 @@ test("update_ticket sends fix_versions as Jira's fixVersions names", async () =>
     ],
   ]);
 });
+
+const defectOrigin = {
+  customfield_12000: {
+    allowedValues: [
+      {id: "201", value: "Design"},
+      {id: "202", value: "Integration Issue"},
+    ],
+    name: "Defect Origin",
+  },
+};
+
+test("update_ticket sets a select custom field by name as its option id", async () => {
+  const server = fakeServer();
+  const calls = [];
+  registerUpdateTicket(server, async (method, path, body) => {
+    calls.push([method, path, body]);
+    return method === "GET" ? {fields: defectOrigin} : null;
+  });
+
+  await server.tools.get("update_ticket")({
+    custom_fields: {"defect origin": "integration issue"},
+    ticket_id: "PROJ-1",
+  });
+  assert.deepEqual(calls, [
+    ["GET", "/issue/PROJ-1/editmeta", undefined],
+    ["PUT", "/issue/PROJ-1", {fields: {customfield_12000: {id: "202"}}}],
+  ]);
+});
+
+test("update_ticket lists the valid options when a custom field value is not one", async () => {
+  const server = fakeServer();
+  const puts = [];
+  registerUpdateTicket(server, async (method, _path, body) => {
+    if (method === "PUT") puts.push(body);
+    return {fields: defectOrigin};
+  });
+
+  const result = await server.tools.get("update_ticket")({
+    custom_fields: {"Defect Origin": "Coding"},
+    ticket_id: "PROJ-1",
+  });
+  assert.equal(result.isError, true);
+  assert.match(
+    result.content[0].text,
+    /"Coding" is not a valid Defect Origin\. Valid values: Design, Integration Issue/,
+  );
+  assert.deepEqual(puts, []);
+});

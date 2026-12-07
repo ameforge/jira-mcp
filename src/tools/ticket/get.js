@@ -95,6 +95,20 @@ const formatWorklogs = async (jira, {worklogs = [], total = 0} = {}) => {
   return `Worklogs (${count}):\n${body}`;
 };
 
+const showValue = (v) =>
+  Array.isArray(v)
+    ? v.map(showValue).join(", ")
+    : (v?.value ?? v?.displayName ?? v?.name ?? v);
+
+const customFieldsByName = async (jira, names) => {
+  const all = await jira("GET", "/field");
+  return names.map((name) => {
+    const field = all.find((f) => f.name.toLowerCase() === name.toLowerCase());
+    if (!field) throw new Error(`No Jira field named "${name}"`);
+    return field;
+  });
+};
+
 const readTicket = async (
   jira,
   download,
@@ -104,13 +118,19 @@ const readTicket = async (
     include_images = false,
     include_worklogs = false,
     image_limit = IMAGE_LIMIT,
+    custom_fields = [],
   },
 ) => {
+  // shortcut: re-reads /field per ticket in a batch; hoist it if batches of custom fields get slow.
+  const custom = custom_fields.length
+    ? await customFieldsByName(jira, custom_fields)
+    : [];
   // Without ?fields= Jira returns every field, inline comments and worklogs included.
   const fields = [
     "summary,status,assignee,reporter,priority,duedate,timetracking",
     `labels,description,subtasks,attachment,${START_DATE_FIELD}`,
     include_comments ? "comment" : null,
+    ...custom.map((c) => c.id),
   ]
     .filter(Boolean)
     .join(",");
@@ -143,6 +163,8 @@ const readTicket = async (
     line("Due Date", f.duedate),
     line("Original Estimate", f.timetracking?.originalEstimate),
     line("Labels", (f.labels || []).join(", ")),
+    // Asked-for fields print even when empty, so "not set" is not mistaken for "not read".
+    ...custom.map((c) => `${c.name}: ${showValue(f[c.id]) ?? "Not set"}`),
     f.description ? `Description:\n${f.description}` : null,
     subtasks ? `Subtasks:\n${subtasks}` : null,
     include_comments ? formatComments(f.comment) : null,
@@ -171,6 +193,10 @@ export const registerGetTicket = (
       description:
         "Get full details of a Jira ticket by its key, or of several tickets at once with comma-separated keys (e.g. after search_tickets). For a single comment (a ?focusedCommentId= link), use get_comment instead.",
       inputSchema: z.object({
+        custom_fields: z
+          .array(z.string())
+          .optional()
+          .describe('Custom field names to show, e.g. ["Defect Origin"]'),
         image_limit: z
           .number()
           .int()

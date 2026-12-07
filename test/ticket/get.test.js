@@ -336,3 +336,38 @@ test("get_ticket refuses images for several keys before reading any", async () =
   assert.match(result.content[0].text, /one ticket at a time/);
   assert.deepEqual(paths, []);
 });
+
+test("get_ticket shows the custom fields asked for by name", async () => {
+  const server = fakeServer();
+  const paths = [];
+  registerGetTicket(server, async (_method, path) => {
+    paths.push(path);
+    if (path === "/field") {
+      return [
+        {id: "customfield_12000", name: "Defect Origin"},
+        {id: "customfield_12001", name: "Root Cause"},
+      ];
+    }
+    return {
+      fields: {
+        customfield_12000: {id: "202", value: "Integration Issue"},
+        status: {name: "Closed"},
+        summary: "Bug",
+      },
+      key: "PROJ-5",
+    };
+  });
+
+  const text = (
+    await server.tools.get("get_ticket")({
+      custom_fields: ["defect origin", "Root Cause"],
+      ticket_id: "PROJ-5",
+    })
+  ).content[0].text;
+  assert.equal(
+    paths[1],
+    `/issue/PROJ-5?fields=${FIELDS},customfield_12000,customfield_12001`,
+  );
+  assert.match(text, /^Defect Origin: Integration Issue$/m);
+  assert.match(text, /^Root Cause: Not set$/m);
+});

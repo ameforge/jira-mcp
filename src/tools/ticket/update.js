@@ -24,6 +24,36 @@ const verifyFieldApplied = async (
   }
 };
 
+// Field names map to ids per issue, and editmeta lists only what the edit screen and status allow.
+const resolveCustomFields = async (jira, ticket_id, custom_fields) => {
+  const {fields: meta = {}} =
+    (await jira("GET", `/issue/${ticket_id}/editmeta`)) ?? {};
+  const byName = new Map(
+    Object.entries(meta).map(([id, m]) => [m.name.toLowerCase(), {...m, id}]),
+  );
+  return Object.fromEntries(
+    Object.entries(custom_fields).map(([name, value]) => {
+      const field = byName.get(name.toLowerCase());
+      if (!field) {
+        throw new Error(
+          `"${name}" is not editable on ${ticket_id}: the field is not on its edit screen, or its status blocks edits.`,
+        );
+      }
+      if (!value || !field.allowedValues) return [field.id, value || null];
+      const label = (o) => o.value ?? o.name;
+      const option = field.allowedValues.find(
+        (o) => label(o)?.toLowerCase() === value.toLowerCase(),
+      );
+      if (!option) {
+        throw new Error(
+          `"${value}" is not a valid ${field.name}. Valid values: ${field.allowedValues.map(label).join(", ")}`,
+        );
+      }
+      return [field.id, {id: option.id}];
+    }),
+  );
+};
+
 // Type and parent changes open an interactive Jira wizard per ticket, so bulk updates leave them out.
 const BULK_OMIT = /** @type {const} */ ({
   allow_field_loss: true,
@@ -51,6 +81,12 @@ export const registerUpdateTicket = (
       .string()
       .optional()
       .describe("Username to assign, or empty string to unassign"),
+    custom_fields: z
+      .record(z.string(), z.string())
+      .optional()
+      .describe(
+        'Custom fields by name, e.g. {"Defect Origin": "Integration Issue"}. Select values are checked against the allowed list; empty string clears.',
+      ),
     description: z.string().optional().describe("Replace full description"),
     due_date: z
       .string()
@@ -119,6 +155,7 @@ export const registerUpdateTicket = (
       original_estimate,
       assignee,
       priority,
+      custom_fields,
     },
     jira,
   ) => {
@@ -150,6 +187,12 @@ export const registerUpdateTicket = (
     }
     // Jira cannot parse "" as a date; null is how it clears one.
     if (due_date !== undefined) fields.duedate = due_date || null;
+    if (custom_fields !== undefined) {
+      Object.assign(
+        fields,
+        await resolveCustomFields(jira, ticket_id, custom_fields),
+      );
+    }
     if (start_date !== undefined) fields[START_DATE_FIELD] = start_date || null;
 
     const body = {fields};
@@ -265,7 +308,7 @@ export const registerUpdateTicket = (
     "update_tickets",
     {
       description:
-        "Apply the same field values (assignee, priority, labels, fix_versions, dates, estimate, epic_key) to several Jira tickets. Tickets are processed in order; a failure on one does not stop the rest, and the result lists each ticket's outcome. Use update_ticket for per ticket text or type changes.",
+        "Apply the same field values (assignee, priority, labels, fix_versions, dates, estimate, epic_key, custom_fields) to several Jira tickets. Tickets are processed in order; a failure on one does not stop the rest, and the result lists each ticket's outcome. Use update_ticket for per ticket text or type changes.",
       inputSchema: schema.omit(BULK_OMIT).extend({
         ticket_ids: z
           .array(z.string())
