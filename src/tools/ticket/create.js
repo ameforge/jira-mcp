@@ -9,7 +9,8 @@ export const registerCreateTicket = (server, jiraRequest) => {
     server,
     "create_ticket",
     {
-      description: "Create a new Jira ticket",
+      description:
+        "Create a new Jira ticket, or a sub-task: set issue_type to the sub-task type and parent_key to the parent ticket",
       inputSchema: z.object({
         assignee: z
           .string()

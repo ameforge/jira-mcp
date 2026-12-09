@@ -34,6 +34,27 @@ export const openSprints = async (jira, project) => {
   return [...sprints.values()];
 };
 
+export const sprintId = async (jira, project, sprint) => {
+  const wanted = String(sprint).trim();
+  if (/^\d+$/.test(wanted)) return {id: Number(wanted), name: wanted};
+  const sprints = await openSprints(jira, project);
+  const matches = sprints.filter(
+    (s) => s.name.toLowerCase() === wanted.toLowerCase(),
+  );
+  if (matches.length !== 1) {
+    const list = sprints.map((s) => `${s.name} (${s.id}, ${s.state})`);
+    throw new Error(
+      (matches.length
+        ? `${matches.length} sprints named "${sprint}"; pass the sprint ID. `
+        : `No active or future sprint named "${sprint}" in ${project}. `) +
+        (list.length
+          ? `Open sprints: ${list.join("; ")}`
+          : "No open sprints found"),
+    );
+  }
+  return matches[0];
+};
+
 export const registerMoveToSprint = (server, jiraRequest) => {
   defineTool(
     server,
@@ -53,28 +74,7 @@ export const registerMoveToSprint = (server, jiraRequest) => {
     },
     async ({ticket_ids, sprint}, jira) => {
       const issues = ticket_ids.map((k) => k.trim().toUpperCase());
-      let id = sprint.trim();
-      let name = id;
-      if (!/^\d+$/.test(id)) {
-        const project = issues[0].split("-")[0];
-        const sprints = await openSprints(jira, project);
-        const matches = sprints.filter(
-          (s) => s.name.toLowerCase() === id.toLowerCase(),
-        );
-        if (matches.length !== 1) {
-          const list = sprints.map((s) => `${s.name} (${s.id}, ${s.state})`);
-          throw new Error(
-            (matches.length
-              ? `${matches.length} sprints named "${sprint}"; pass the sprint ID. `
-              : `No active or future sprint named "${sprint}" in ${project}. `) +
-              (list.length
-                ? `Open sprints: ${list.join("; ")}`
-                : "No open sprints found"),
-          );
-        }
-        id = String(matches[0].id);
-        name = matches[0].name;
-      }
+      const {id, name} = await sprintId(jira, issues[0].split("-")[0], sprint);
       await jira("POST", `${AGILE}/sprint/${id}/issue`, {issues});
       return `Moved ${issues.join(", ")} to sprint ${name}`;
     },

@@ -288,3 +288,51 @@ test("update_ticket lists the valid options when a custom field value is not one
   );
   assert.deepEqual(puts, []);
 });
+
+test("update_ticket sends a number custom field as a JSON number", async () => {
+  const server = fakeServer();
+  const puts = [];
+  registerUpdateTicket(server, async (method, _path, body) => {
+    if (method === "PUT") puts.push(body);
+    return {
+      fields: {
+        customfield_10002: {name: "Story Points", schema: {type: "number"}},
+      },
+    };
+  });
+
+  await server.tools.get("update_ticket")({
+    custom_fields: {"Story Points": "13"},
+    ticket_id: "PROJ-1",
+  });
+  assert.deepEqual(puts, [{fields: {customfield_10002: 13}}]);
+});
+
+test("update_ticket sets the Sprint custom field to the ID of the named sprint", async () => {
+  const server = fakeServer();
+  const puts = [];
+  registerUpdateTicket(server, async (method, path, body) => {
+    if (method === "PUT") puts.push(body);
+    if (path.includes("/board?")) return {values: [{id: 7, type: "scrum"}]};
+    if (path.includes("/sprint?")) {
+      return {values: [{id: 42, name: "PROJ Sprint 12", state: "future"}]};
+    }
+    return {
+      fields: {
+        customfield_10101: {
+          name: "Sprint",
+          schema: {
+            custom: "com.pyxis.greenhopper.jira:gh-sprint",
+            type: "array",
+          },
+        },
+      },
+    };
+  });
+
+  await server.tools.get("update_ticket")({
+    custom_fields: {Sprint: "proj sprint 12"},
+    ticket_id: "PROJ-1",
+  });
+  assert.deepEqual(puts, [{fields: {customfield_10101: 42}}]);
+});
