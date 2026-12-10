@@ -2,7 +2,11 @@ import {z} from "zod";
 import {runBatch} from "../../batch.js";
 import {defineTool} from "../../define-tool.js";
 import {jiraDownload} from "../../jira-client.js";
-import {START_DATE_FIELD} from "../../ticket-fields.js";
+import {
+  customFieldsByName,
+  START_DATE_FIELD,
+  showValue,
+} from "../../ticket-fields.js";
 import {worklogTypes} from "../worklog/worklog-pro.js";
 
 // Only formats MCP clients can render as images; SVG and the rest stay name-only.
@@ -93,20 +97,6 @@ const formatWorklogs = async (jira, {worklogs = [], total = 0} = {}) => {
   const count =
     shown.length < all ? `${shown.length} most recent of ${all}` : all;
   return `Worklogs (${count}):\n${body}`;
-};
-
-const showValue = (v) =>
-  Array.isArray(v)
-    ? v.map(showValue).join(", ")
-    : (v?.value ?? v?.displayName ?? v?.name ?? v);
-
-const customFieldsByName = async (jira, names) => {
-  const all = await jira("GET", "/field");
-  return names.map((name) => {
-    const field = all.find((f) => f.name.toLowerCase() === name.toLowerCase());
-    if (!field) throw new Error(`No Jira field named "${name}"`);
-    return field;
-  });
 };
 
 const readTicket = async (

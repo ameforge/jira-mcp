@@ -1,6 +1,6 @@
 import {z} from "zod";
 import {defineTool} from "../../define-tool.js";
-import {openSprints} from "./move.js";
+import {openSprints} from "../../sprints.js";
 
 export const registerListSprints = (server, jiraRequest) => {
   defineTool(

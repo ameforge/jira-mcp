@@ -44,7 +44,7 @@ export const jiraRequest = (method, path, body) =>
 // Not jiraRequest: attachment content is binary and lives at an absolute URL outside /rest/api/2.
 export const jiraDownload = async (url) => {
   const res = await fetchHeaders(url, {headers: {Authorization: AUTH_HEADER}});
-  if (!res.ok) throw new Error(`Jira attachment ${res.status}`);
+  if (!res.ok) throw new Error(`Jira API ${res.status}`);
   return Buffer.from(await res.arrayBuffer()).toString("base64");
 };
 

@@ -37,6 +37,62 @@ const readToken = (html) =>
   html.match(/name="atl_token"\s+value="([^"]+)"/)?.[1] ??
   html.match(/atl_token=([A-Za-z0-9%_-]+)/)?.[1];
 
+// &amp; last, so "&amp;lt;" stays the literal text "&lt;".
+const decode = (s) =>
+  s
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+
+export const parseForm = (html) => {
+  const form = html.match(/<form\b[^>]*name="jiraform"[\s\S]*?<\/form>/)?.[0];
+  if (!form) return null;
+  const fields = new Map();
+  const selects = new Map();
+  for (const [tag] of form.matchAll(/<input\b[^>]*>/g)) {
+    const name = tag.match(/name="([^"]+)"/)?.[1];
+    const type = tag.match(/type="(\w+)"/)?.[1] ?? "text";
+    if (!name || type === "submit" || type === "button") continue;
+    const checked = /\bchecked\b/.test(tag);
+    // An unchecked radio group still names a field the answers can fill.
+    if (type === "radio" && !checked) {
+      if (!fields.has(name)) fields.set(name, "");
+      continue;
+    }
+    if (type === "checkbox" && !checked) continue;
+    fields.set(name, decode(tag.match(/value="([^"]*)"/)?.[1] ?? ""));
+  }
+  for (const [, name, body] of form.matchAll(
+    /<select\b[^>]*name="([^"]+)"[^>]*>([\s\S]*?)<\/select>/g,
+  )) {
+    const options = [
+      ...body.matchAll(/<option([^>]*)value="([^"]*)"[^>]*>\s*([^<]*?)\s*</g),
+    ].map(([, attrs, value, text]) => ({
+      selected: /\bselected\b/.test(attrs),
+      text: decode(text),
+      value,
+    }));
+    selects.set(name, options);
+    fields.set(name, options.find((o) => o.selected)?.value ?? "");
+  }
+  const submit = form.match(/<input\b[^>]*type="submit"[^>]*>/)?.[0] ?? "";
+  return {
+    action: decode(form.match(/action="([^"]+)"/)[1]),
+    fields,
+    selects,
+    submit: [
+      decode(submit.match(/name="([^"]+)"/)?.[1] ?? ""),
+      decode(submit.match(/value="([^"]+)"/)?.[1] ?? ""),
+    ],
+    text: form
+      .replace(/<script[\s\S]*?<\/script>|<[^>]+>/g, " ")
+      .replace(/&nbsp;/g, " ")
+      .replace(/\s+/g, " "),
+  };
+};
+
 const MAX_HOPS = 10;
 
 /**

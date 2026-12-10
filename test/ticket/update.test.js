@@ -180,7 +180,7 @@ test("update_ticket reports Jira's silent rejection of an Epic Link change", asy
   assert.match(result.content[0].text, /Sub-tasks or Epics themselves/);
 });
 
-test("update_tickets applies the same fields to each ticket and reports a failure", async () => {
+test("update_tickets applies the same fields to each ticket once and reports a failure", async () => {
   const server = fakeServer();
   const puts = [];
   registerUpdateTicket(server, async (method, path, body) => {
@@ -193,7 +193,7 @@ test("update_tickets applies the same fields to each ticket and reports a failur
 
   const result = await server.tools.get("update_tickets")({
     priority: "High",
-    ticket_ids: ["proj-1", "PROJ-2", "PROJ-3"],
+    ticket_ids: ["proj-1", "PROJ-2", "PROJ-3", "PROJ-1 "],
   });
 
   assert.deepEqual(puts, [

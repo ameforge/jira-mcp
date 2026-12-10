@@ -1,11 +1,14 @@
 import {z} from "zod";
 import {runBatch} from "../../batch.js";
 import {defineTool} from "../../define-tool.js";
-import {EPIC_LINK_FIELD, START_DATE_FIELD} from "../../ticket-fields.js";
+import {
+  EPIC_LINK_FIELD,
+  resolveCustomFields,
+  START_DATE_FIELD,
+} from "../../ticket-fields.js";
 import {estimateHint, withIssueTypes} from "../../valid-names.js";
 import {formSession} from "../../web-form.js";
-import {sprintId} from "../sprint/move.js";
-import {planTypeChange, runTypeWizard} from "./change-type.js";
+import {changeTypeByWizard} from "./change-type.js";
 import {moveSubtaskParent} from "./move-subtask.js";
 
 // Jira REST silently ignores some field writes (e.g. sub-task conversions), so re-read and compare.
@@ -23,51 +26,6 @@ const verifyFieldApplied = async (
         `(still "${actual || noneText}"). ${hint}`,
     );
   }
-};
-
-// Field names map to ids per issue, and editmeta lists only what the edit screen and status allow.
-const resolveCustomFields = async (jira, ticket_id, custom_fields) => {
-  const {fields: meta = {}} =
-    (await jira("GET", `/issue/${ticket_id}/editmeta`)) ?? {};
-  const byName = new Map(
-    Object.entries(meta).map(([id, m]) => [m.name.toLowerCase(), {...m, id}]),
-  );
-  const entries = await Promise.all(
-    Object.entries(custom_fields).map(async ([name, value]) => {
-      const field = byName.get(name.toLowerCase());
-      if (!field) {
-        throw new Error(
-          `"${name}" is not editable on ${ticket_id}: the field is not on its edit screen, or its status blocks edits.`,
-        );
-      }
-      if (value === "") return [field.id, null];
-      if (field.schema?.custom?.endsWith(":gh-sprint")) {
-        const project = ticket_id.split("-")[0].toUpperCase();
-        return [field.id, (await sprintId(jira, project, value)).id];
-      }
-      if (field.schema?.type === "number") {
-        const number = Number(value);
-        if (Number.isNaN(number)) {
-          throw new Error(
-            `"${value}" is not a number, and ${field.name} takes a number.`,
-          );
-        }
-        return [field.id, number];
-      }
-      if (!field.allowedValues) return [field.id, value];
-      const label = (o) => o.value ?? o.name;
-      const option = field.allowedValues.find(
-        (o) => label(o)?.toLowerCase() === String(value).toLowerCase(),
-      );
-      if (!option) {
-        throw new Error(
-          `"${value}" is not a valid ${field.name}. Valid values: ${field.allowedValues.map(label).join(", ")}`,
-        );
-      }
-      return [field.id, {id: option.id}];
-    }),
-  );
-  return Object.fromEntries(entries);
 };
 
 // Type and parent changes open an interactive Jira wizard per ticket, so bulk updates leave them out.
@@ -224,33 +182,28 @@ export const registerUpdateTicket = (
     }
 
     // REST rejects a type change to a sub-task type and ignores one from it, so that goes via the wizard.
-    const typePlan =
-      issue_type !== undefined &&
-      (await planTypeChange(jira, ticket_id, issue_type, parent_key));
-    if (typePlan) {
-      delete fields.issuetype;
-      delete fields.parent;
-    }
-
     // Wizards precede the PUT so "nothing was changed" stays true; type first: converting sets the parent.
     const changed = [];
-    if (typePlan) {
-      await runTypeWizard(forms, typePlan, allow_field_loss);
+    if (
+      issue_type !== undefined &&
+      (await changeTypeByWizard(
+        jira,
+        forms,
+        ticket_id,
+        issue_type,
+        parent_key,
+        allow_field_loss,
+      ))
+    ) {
+      delete fields.issuetype;
+      delete fields.parent;
       changed.push(`issue type to "${issue_type}"`);
     }
-    if (parent_key !== undefined) {
-      const {id, fields: current} = await jira(
-        "GET",
-        `/issue/${ticket_id}?fields=parent`,
-      );
-      // A sub-task keeps its old parent after the PUT; Jira only re-parents it through the Move form.
-      if (
-        current.parent &&
-        current.parent.key.toLowerCase() !== parent_key.toLowerCase()
-      ) {
-        await moveSubtaskParent(forms, id, parent_key);
-        changed.push(`parent to ${parent_key}`);
-      }
+    if (
+      parent_key !== undefined &&
+      (await moveSubtaskParent(jira, forms, ticket_id, parent_key))
+    ) {
+      changed.push(`parent to ${parent_key}`);
     }
 
     if (Object.keys(fields).length > 0 || body.update) {

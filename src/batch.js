@@ -2,8 +2,7 @@
 export const runBatch = async (keys, fn) => {
   const lines = [];
   let failed = 0;
-  for (const raw of keys) {
-    const key = raw.trim().toUpperCase();
+  for (const key of new Set(keys.map((raw) => raw.trim().toUpperCase()))) {
     try {
       lines.push(await fn(key));
     } catch (err) {
