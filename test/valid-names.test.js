@@ -9,6 +9,7 @@ import {fakeServer} from "./helpers/fake-server.js";
 const ISSUE_TYPE_JQL = `Jira API 400: {"errorMessages":["The value 'QA-Subtask' does not exist for the field 'issuetype'."],"errors":{}}`;
 const PRIORITY_JQL = `Jira API 400: {"errorMessages":["The value 'Highest' does not exist for the field 'priority'."],"errors":{}}`;
 const ASSIGNEE_JQL = `Jira API 400: {"errorMessages":["The value 'Nguyen Van A' does not exist for the field 'assignee'."],"errors":{}}`;
+const OPTION_JQL = `Jira API 400: {"errorMessages":["The option 'Requirement' for field 'Root Cause' does not exist."],"errors":{}}`;
 const NO_TIMETRACKING = `Jira API 400: {"errorMessages":[],"errors":{"timetracking":"Field 'timetracking' cannot be set. It is not on the appropriate screen, or unknown."}}`;
 const ISSUE_TYPE_FIELD = `Jira API 400: {"errorMessages":[],"errors":{"issuetype":"Could not find issuetype by id or name."}}`;
 
@@ -23,6 +24,15 @@ const LOOKUPS = {
     id: "12",
   },
   "/issuetype": [{name: "Task"}, {name: "QA Sub-Task"}, {name: "Task"}],
+  "/jql/autocompletedata/suggestions?fieldName=Root+Cause&fieldValue=": {
+    results: [
+      {
+        displayName: "Functional requirements",
+        value: '"Functional requirements"',
+      },
+      {displayName: "Design", value: "Design"},
+    ],
+  },
   "/priority": [{name: "High"}, {name: "Low"}],
   "/project/PROJ": {issueTypes: [{name: "Story"}, {name: "QA Sub-Task"}]},
   "/user/search?maxResults=10&username=Nguyen+Van+A": [
@@ -68,6 +78,14 @@ for (const [register, name, args, jiraError, lookup, valid] of [
     ASSIGNEE_JQL,
     "/user/search?maxResults=10&username=Nguyen+Van+A",
     "Valid users (JQL takes the username): anv (Nguyen Van A)",
+  ],
+  [
+    registerSearchTickets,
+    "search_tickets",
+    {jql: '"Root Cause" = Requirement'},
+    OPTION_JQL,
+    "/jql/autocompletedata/suggestions?fieldName=Root+Cause&fieldValue=",
+    'Valid values (Jira suggests at most 15, quoted as JQL takes them): "Functional requirements", Design',
   ],
   [
     registerCreateTicket,
