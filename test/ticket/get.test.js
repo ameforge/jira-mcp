@@ -371,3 +371,23 @@ test("get_ticket shows the custom fields asked for by name", async () => {
   assert.match(text, /^Defect Origin: Integration Issue$/m);
   assert.match(text, /^Root Cause: Not set$/m);
 });
+
+test("get_ticket takes ticket_key as another name for ticket_id", async () => {
+  const server = fakeServer();
+  const paths = [];
+  registerGetTicket(server, async (_method, path) => {
+    paths.push(path);
+    return {
+      fields: {status: {name: "Open"}, summary: "Bare ticket"},
+      key: "PROJ-8",
+    };
+  });
+  const call = server.tools.get("get_ticket");
+
+  const text = (await call({ticket_key: "PROJ-8"})).content[0].text;
+  assert.match(text, /Key: PROJ-8/);
+  assert.match(paths[0], /^\/issue\/PROJ-8\?/);
+  const missing = await call({});
+  assert.equal(missing.isError, true);
+  assert.match(missing.content[0].text, /ticket_id is required/);
+});

@@ -214,12 +214,16 @@ export const registerGetTicket = (
           ),
         ticket_id: z
           .string()
+          .optional()
           .describe(
             "Jira issue key, e.g. PROJ-234, or several separated by commas",
           ),
+        ticket_key: z.string().optional().describe("Same as ticket_id"),
       }),
     },
-    async ({ticket_id, ...opts}, jira) => {
+    async ({ticket_key, ...rest}, jira) => {
+      const {ticket_id = ticket_key, ...opts} = rest;
+      if (!ticket_id) throw new Error("ticket_id is required, e.g. PROJ-234");
       const keys = [
         ...new Set(
           ticket_id
