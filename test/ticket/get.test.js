@@ -4,7 +4,7 @@ import {registerGetTicket} from "../../src/tools/ticket/get.js";
 import {fakeServer} from "../helpers/fake-server.js";
 
 const FIELDS =
-  "summary,status,assignee,reporter,priority,duedate,timetracking," +
+  "summary,status,issuetype,parent,assignee,reporter,priority,duedate,timetracking," +
   "labels,description,subtasks,attachment,customfield_11300";
 
 test("get_ticket formats issue fields without hitting live Jira", async () => {
@@ -18,7 +18,9 @@ test("get_ticket formats issue fields without hitting live Jira", async () => {
         customfield_11300: "2026-01-01",
         description: "desc",
         duedate: "2026-02-01",
+        issuetype: {name: "Sub-task"},
         labels: ["a", "b"],
+        parent: {key: "PROJ-0"},
         priority: {name: "High"},
         reporter: {displayName: "Bob"},
         status: {name: "In Progress"},
@@ -35,6 +37,8 @@ test("get_ticket formats issue fields without hitting live Jira", async () => {
   const text = result.content[0].text;
   assert.match(text, /Key: PROJ-1/);
   assert.match(text, /Assignee: Alice/);
+  assert.match(text, /^Type: Sub-task$/m);
+  assert.match(text, /^Parent: PROJ-0$/m);
   assert.match(text, /Start Date: 2026-01-01/);
   // Unset fields and comments cost the caller tokens, so they stay out.
   assert.doesNotMatch(text, /Subtasks/);
@@ -126,7 +130,9 @@ test("get_ticket returns image attachments as image blocks on request", async ()
   const server = fakeServer();
   const attachment = [
     {
+      author: {displayName: "Dev A"},
       content: "u1",
+      created: "2026-12-10T09:30:00.000+0700",
       filename: "shot.png",
       id: "1",
       mimeType: "image/png",
@@ -162,7 +168,7 @@ test("get_ticket returns image attachments as image blocks on request", async ()
   assert.equal(plain.content.length, 1);
   assert.match(
     plain.content[0].text,
-    /Attachments: shot.png \(#1\), spec.pdf \(#2\)/,
+    /Attachments: shot.png \(#1, Dev A, 2026-12-10\), spec.pdf \(#2\)/,
   );
   assert.equal(downloads.length, 0);
 
