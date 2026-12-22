@@ -72,5 +72,5 @@ export const withJqlNames = (call, jira) =>
 // Jira names the screen, not the fix, so callers kept retrying the same estimate.
 export const estimateHint = (message) =>
   /"timetracking":"Field 'timetracking' cannot be set/.test(message)
-    ? "This project's edit screen has no Time Tracking field, so original_estimate cannot be set on its tickets; leave it out."
+    ? "This project's edit screen has no Time Tracking field, so estimates cannot be set on its tickets; leave them out."
     : null;

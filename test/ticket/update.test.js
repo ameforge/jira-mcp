@@ -336,3 +336,34 @@ test("update_ticket sets the Sprint custom field to the ID of the named sprint",
   });
   assert.deepEqual(puts, [{fields: {customfield_10101: 42}}]);
 });
+
+test("update_ticket keeps the original estimate when it sets the remaining one", async () => {
+  for (const [params, originalEstimate] of [
+    [{}, "2h"],
+    [{original_estimate: "4h"}, "4h"],
+  ]) {
+    const server = fakeServer();
+    const puts = [];
+    registerUpdateTicket(server, async (method, _path, body) => {
+      if (method === "GET") {
+        return {fields: {timetracking: {originalEstimate: "2h"}}};
+      }
+      puts.push(body);
+      return null;
+    });
+
+    await server.tools.get("update_ticket")({
+      ...params,
+      remaining_estimate: "55m",
+      ticket_id: "PROJ-1",
+    });
+    assert.deepEqual(puts, [
+      {
+        fields: {},
+        update: {
+          timetracking: [{edit: {originalEstimate, remainingEstimate: "55m"}}],
+        },
+      },
+    ]);
+  }
+});

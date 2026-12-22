@@ -104,6 +104,12 @@ export const registerUpdateTicket = (
       .string()
       .optional()
       .describe('Priority name, e.g. "High", "Medium", "Low"'),
+    remaining_estimate: z
+      .string()
+      .optional()
+      .describe(
+        'Remaining time e.g. "2h", "1d 4h", or "0m" for none. The original estimate is kept; if the ticket has none, Jira may set it to this value too.',
+      ),
     start_date: z
       .string()
       .optional()
@@ -127,6 +133,7 @@ export const registerUpdateTicket = (
       due_date,
       start_date,
       original_estimate,
+      remaining_estimate,
       assignee,
       priority,
       custom_fields,
@@ -174,6 +181,18 @@ export const registerUpdateTicket = (
     if (original_estimate !== undefined) {
       body.update = {
         timetracking: [{edit: {originalEstimate: original_estimate}}],
+      };
+    }
+    if (remaining_estimate !== undefined) {
+      // Jira overwrites the original estimate when only the remaining one is sent (JRASERVER-30459).
+      const originalEstimate =
+        original_estimate ??
+        (await jira("GET", `/issue/${ticket_id}?fields=timetracking`)).fields
+          .timetracking?.originalEstimate;
+      body.update = {
+        timetracking: [
+          {edit: {originalEstimate, remainingEstimate: remaining_estimate}},
+        ],
       };
     }
 
@@ -277,7 +296,7 @@ export const registerUpdateTicket = (
     "update_tickets",
     {
       description:
-        "Apply the same field values (assignee, priority, labels, fix_versions, dates, estimate, epic_key, custom_fields) to several Jira tickets. Tickets are processed in order; a failure on one does not stop the rest, and the result lists each ticket's outcome. Use update_ticket for per ticket text or type changes.",
+        "Apply the same field values (assignee, priority, labels, fix_versions, dates, estimates, epic_key, custom_fields) to several Jira tickets. Tickets are processed in order; a failure on one does not stop the rest, and the result lists each ticket's outcome. Use update_ticket for per ticket text or type changes.",
       inputSchema: schema.omit(BULK_OMIT).extend({
         ticket_ids: z
           .array(z.string())
