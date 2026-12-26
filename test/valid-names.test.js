@@ -127,8 +127,8 @@ test("an unrelated Jira error passes through without a lookup", async () => {
 test("update_ticket clears a date given as an empty string", async () => {
   const server = fakeServer();
   const bodies = [];
-  registerUpdateTicket(server, async (_m, _p, body) => {
-    bodies.push(body);
+  registerUpdateTicket(server, async (method, _p, body) => {
+    if (method === "PUT") bodies.push(body);
     return null;
   });
   await server.tools.get("update_ticket")({

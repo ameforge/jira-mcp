@@ -1,6 +1,7 @@
 import {z} from "zod";
 import {runBatch} from "../../batch.js";
 import {defineTool} from "../../define-tool.js";
+import {READ_BACK_NOTE, readBack} from "../../ticket-fields.js";
 
 // Ordered candidates per alias, so "done" works on a workflow with "Done" and on one with "Closed".
 const ALIASES = {
@@ -57,7 +58,9 @@ const transitionOne = async (jira, ticket_id, status) => {
   await jira("POST", `/issue/${ticket_id}/transitions`, {
     transition: {id: match.id},
   });
-  return `${ticket_id} transitioned to "${match.to?.name || match.name}"`;
+  // The workflow can reassign the ticket or move it on, so the target alone does not prove the outcome.
+  const saved = await readBack(jira, ticket_id, ["status", "assignee"]);
+  return `${ticket_id} transitioned to "${match.to?.name || match.name}". Saved in Jira: ${saved}`;
 };
 
 const statusParam = z
@@ -69,8 +72,7 @@ export const registerTransitionTicket = (server, jiraRequest) => {
     server,
     "transition_ticket",
     {
-      description:
-        "Change a Jira ticket's status. Matches the transition name or its target status; common aliases (Closed/Resolved -> Done, Reopen -> Re-Open) resolve to whatever the workflow offers. Valid options vary per issue and are listed in the error when no match is found.",
+      description: `Change a Jira ticket's status. Matches the transition name or its target status; common aliases (Closed/Resolved -> Done, Reopen -> Re-Open) resolve to whatever the workflow offers. Valid options vary per issue and are listed in the error when no match is found. ${READ_BACK_NOTE}`,
       inputSchema: z.object({
         status: statusParam,
         ticket_id: z.string().describe("Jira issue key, e.g. PROJ-234"),
@@ -84,8 +86,7 @@ export const registerTransitionTicket = (server, jiraRequest) => {
     server,
     "transition_tickets",
     {
-      description:
-        "Change the status of several Jira tickets to the same status, with the same matching as transition_ticket. Tickets are processed in order; a failure on one does not stop the rest, and the result lists each ticket's outcome.",
+      description: `Change the status of several Jira tickets to the same status, with the same matching as transition_ticket. Tickets are processed in order; a failure on one does not stop the rest, and the result lists each ticket's outcome. ${READ_BACK_NOTE}`,
       inputSchema: z.object({
         status: statusParam,
         ticket_ids: z

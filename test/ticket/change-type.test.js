@@ -48,6 +48,7 @@ const subtaskJira = (sent, puts) => async (method, path, body) => {
         : {name: "Sub-task", subtask: true},
       project: {key: "PROJ"},
       status: {name: "Open"},
+      summary: "New title",
     },
     id: "1001",
   };
@@ -68,7 +69,10 @@ test("update_ticket converts a sub-task to a standard type through Jira's wizard
   const puts = [];
   const result = await convertToTask(wizard, puts, {summary: "New title"});
 
-  assert.equal(result.content[0].text, "PROJ-1 updated successfully");
+  assert.equal(
+    result.content[0].text,
+    "PROJ-1 updated successfully. Saved in Jira: issue type: Task; summary: New title",
+  );
   // REST rejects or ignores a sub-task conversion, so only the other fields go over REST.
   assert.deepEqual(puts, [{fields: {summary: "New title"}}]);
   // One session: the wizard's atl_token is tied to it.
@@ -95,7 +99,10 @@ test("update_ticket accepts a type name in other case once Jira applied it", asy
   const wizard = convertWizard();
   const result = await convertToTask(wizard, [], {issue_type: "task"});
   assert.equal(result.isError, undefined);
-  assert.equal(result.content[0].text, "PROJ-1 updated successfully");
+  assert.equal(
+    result.content[0].text,
+    "PROJ-1 updated successfully. Saved in Jira: issue type: Task",
+  );
 });
 
 test("update_ticket says the type changed when the later field save fails", async () => {
@@ -144,7 +151,10 @@ test("update_ticket finishes a type change that deletes field values only with a
   );
   const result = await convertToTask(wizard, [], {allow_field_loss: true});
 
-  assert.equal(result.content[0].text, "PROJ-1 updated successfully");
+  assert.equal(
+    result.content[0].text,
+    "PROJ-1 updated successfully. Saved in Jira: issue type: Task",
+  );
   assert.ok(wizard.sent.some((s) => s.url.includes("ConvertSubTaskConvert")));
 });
 

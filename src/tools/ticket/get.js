@@ -192,7 +192,7 @@ export const registerGetTicket = (
     "get_ticket",
     {
       description:
-        "Get full details of a Jira ticket by its key, or of several tickets at once with comma-separated keys (e.g. after search_tickets). For a single comment (a ?focusedCommentId= link), use get_comment instead.",
+        "Get full details of a Jira ticket by its key, or of several tickets at once with comma-separated keys (e.g. after search_tickets). Ask for the comments, worklogs, images or custom fields you will need in the first call: a second call returns the whole ticket again. For a single comment (a ?focusedCommentId= link), use get_comment instead.",
       inputSchema: z.object({
         custom_fields: z
           .array(z.string())

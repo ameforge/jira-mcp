@@ -11,10 +11,20 @@ const TRANSITIONS = [
   {id: "41", name: "Put On Hold", to: {name: "Hold"}},
 ];
 
-const transitionTo = async (status, transitions = TRANSITIONS) => {
+const readDone = () => ({
+  fields: {assignee: null, status: {name: "Done"}},
+  names: {assignee: "Assignee", status: "Status"},
+});
+
+const transitionTo = async (
+  status,
+  transitions = TRANSITIONS,
+  readSaved = readDone,
+) => {
   const server = fakeServer();
   const posted = [];
-  registerTransitionTicket(server, async (method, _path, body) => {
+  registerTransitionTicket(server, async (method, path, body) => {
+    if (path.includes("?fields=")) return readSaved();
     if (method === "GET") return {transitions};
     posted.push(body.transition.id);
     return null;
@@ -29,7 +39,33 @@ const transitionTo = async (status, transitions = TRANSITIONS) => {
 test('transition_ticket maps "Closed" onto the workflow\'s Done', async () => {
   const {posted, result} = await transitionTo("Closed");
   assert.deepEqual(posted, ["21"]);
-  assert.equal(result.content[0].text, 'PROJ-1 transitioned to "Done"');
+  assert.equal(
+    result.content[0].text,
+    'PROJ-1 transitioned to "Done". Saved in Jira: Status: Done; Assignee: Not set',
+  );
+});
+
+test("transition_ticket reports the status and assignee the workflow left, not the target", async () => {
+  const {result} = await transitionTo("Done", TRANSITIONS, () => ({
+    fields: {assignee: {displayName: "Bob Tran"}, status: {name: "Verified"}},
+    names: {assignee: "Assignee", status: "Status"},
+  }));
+  assert.match(
+    result.content[0].text,
+    /Saved in Jira: Status: Verified; Assignee: Bob Tran$/,
+  );
+});
+
+test("transition_ticket still succeeds when the new status cannot be read back", async () => {
+  const {posted, result} = await transitionTo("Done", TRANSITIONS, () => {
+    throw new Error("Jira API 503");
+  });
+  assert.deepEqual(posted, ["21"]);
+  assert.equal(result.isError, undefined);
+  assert.match(
+    result.content[0].text,
+    /do not repeat it, but reading it back failed \(Jira API 503\)/,
+  );
 });
 
 test("transition_ticket matches the target status, not just the transition name", async () => {

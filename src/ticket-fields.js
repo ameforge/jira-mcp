@@ -10,6 +10,41 @@ export const showValue = (v) =>
     ? v.map(showValue).join(", ")
     : (v?.value ?? v?.displayName ?? v?.name ?? v);
 
+export const READ_BACK_NOTE =
+  "The result shows what Jira saved, so get_ticket is not needed to confirm it.";
+
+const clean = (text) => text.replace(/\r\n/g, "\n").trim();
+
+export const textCheck = (sent, saved) => {
+  if (typeof saved !== "string") return "saved text not returned";
+  return clean(sent) === clean(saved)
+    ? "text saved as sent"
+    : "saved text differs from the text sent";
+};
+
+// A failed read is reported, not thrown: the write went through, and an error would invite a second one.
+export const readBack = async (jira, ticket_id, ids, description) => {
+  try {
+    const {fields, names} = await jira(
+      "GET",
+      `/issue/${ticket_id}?fields=${ids.join(",")}&expand=names`,
+    );
+    const show = (id, value) =>
+      `${names?.[id] ?? id}: ${String(showValue(value) ?? "") || "Not set"}`;
+    return ids
+      .map((id) => {
+        if (id === "description")
+          return `Description: ${textCheck(description, fields.description ?? "")}`;
+        if (id !== "timetracking") return show(id, fields[id]);
+        const {originalEstimate, remainingEstimate} = fields.timetracking ?? {};
+        return `${show("Original Estimate", originalEstimate)}; ${show("Remaining Estimate", remainingEstimate)}`;
+      })
+      .join("; ");
+  } catch (err) {
+    return `the write went through, do not repeat it, but reading it back failed (${err.message})`;
+  }
+};
+
 export const customFieldsByName = async (jira, names) => {
   const all = await jira("GET", "/field");
   return names.map((name) => {

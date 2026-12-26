@@ -30,7 +30,10 @@ test("update_ticket succeeds when Jira applies the requested parent", async () =
     parent_key: "PROJ-9",
     ticket_id: "PROJ-1",
   });
-  assert.equal(result.content[0].text, "PROJ-1 updated successfully");
+  assert.equal(
+    result.content[0].text,
+    "PROJ-1 updated successfully. Saved in Jira: parent: PROJ-9",
+  );
   assert.deepEqual(calls, [
     "GET /issue/PROJ-1?fields=parent",
     "PUT /issue/PROJ-1",
@@ -83,7 +86,10 @@ test("update_ticket re-parents an existing sub-task through Jira's Change Parent
     parent_key: "PROJ-9",
     ticket_id: "PROJ-1",
   });
-  assert.equal(result.content[0].text, "PROJ-1 updated successfully");
+  assert.equal(
+    result.content[0].text,
+    "PROJ-1 updated successfully. Saved in Jira: parent: PROJ-9",
+  );
   // One session, Move wizard first: the parent form needs both.
   assert.deepEqual(
     sent.map((s) => [s.session, s.method, s.url.replace(/^.*\/secure\//, "")]),
@@ -139,6 +145,7 @@ test("update_ticket appends implementation notes to a description sent in the sa
         },
       },
     ],
+    ["GET", "/issue/PROJ-1?fields=description&expand=names", undefined],
   ]);
 });
 
@@ -156,7 +163,10 @@ test("update_ticket succeeds when Jira applies the requested Epic Link", async (
     epic_key: "PROJ-9",
     ticket_id: "PROJ-1",
   });
-  assert.equal(result.content[0].text, "PROJ-1 updated successfully");
+  assert.equal(
+    result.content[0].text,
+    "PROJ-1 updated successfully. Saved in Jira: Epic Link: PROJ-9",
+  );
   assert.deepEqual(calls, [
     "PUT /issue/PROJ-1",
     "GET /issue/PROJ-1?fields=customfield_10001",
@@ -238,6 +248,7 @@ test("update_ticket sends fix_versions as Jira's fixVersions names", async () =>
       "/issue/PROJ-1",
       {fields: {fixVersions: [{name: "Release_08/12/2026"}]}},
     ],
+    ["GET", "/issue/PROJ-1?fields=fixVersions&expand=names", undefined],
   ]);
 });
 
@@ -266,6 +277,7 @@ test("update_ticket sets a select custom field by name as its option id", async 
   assert.deepEqual(calls, [
     ["GET", "/issue/PROJ-1/editmeta", undefined],
     ["PUT", "/issue/PROJ-1", {fields: {customfield_12000: {id: "202"}}}],
+    ["GET", "/issue/PROJ-1?fields=customfield_12000&expand=names", undefined],
   ]);
 });
 
@@ -366,4 +378,55 @@ test("update_ticket keeps the original estimate when it sets the remaining one",
       },
     ]);
   }
+});
+
+const updateWith = async (args, readSaved) => {
+  const server = fakeServer();
+  registerUpdateTicket(server, async (method) =>
+    method === "GET" ? readSaved() : null,
+  );
+  return server.tools.get("update_ticket")({ticket_id: "PROJ-1", ...args});
+};
+
+test("update_ticket reports the values Jira holds, not the ones sent", async () => {
+  const result = await updateWith(
+    {
+      assignee: "bob",
+      description: "Line 1\nLine 2",
+      labels: [],
+      original_estimate: "60m",
+    },
+    () => ({
+      fields: {
+        assignee: {displayName: "Bob Tran", name: "bob"},
+        description: "Line 1\r\nLine 2",
+        labels: [],
+        timetracking: {originalEstimate: "1h", remainingEstimate: "0m"},
+      },
+      names: {assignee: "Assignee", labels: "Labels"},
+    }),
+  );
+  assert.equal(
+    result.content[0].text,
+    "PROJ-1 updated successfully. Saved in Jira: Description: text saved as sent; Assignee: Bob Tran; Labels: Not set; Original Estimate: 1h; Remaining Estimate: 0m",
+  );
+});
+
+test("update_ticket says when Jira holds a different description", async () => {
+  const result = await updateWith({description: "New text"}, () => ({
+    fields: {description: "Old text"},
+  }));
+  assert.match(result.content[0].text, /Description: saved text differs/);
+});
+
+test("update_ticket still succeeds when the saved values cannot be read back", async () => {
+  const result = await updateWith({summary: "New title"}, () => {
+    throw new Error("Jira API 503");
+  });
+  // An error here would invite a second write of a change that went through.
+  assert.equal(result.isError, undefined);
+  assert.equal(
+    result.content[0].text,
+    "PROJ-1 updated successfully. Saved in Jira: the write went through, do not repeat it, but reading it back failed (Jira API 503)",
+  );
 });

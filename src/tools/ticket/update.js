@@ -3,6 +3,8 @@ import {runBatch} from "../../batch.js";
 import {defineTool} from "../../define-tool.js";
 import {
   EPIC_LINK_FIELD,
+  READ_BACK_NOTE,
+  readBack,
   resolveCustomFields,
   START_DATE_FIELD,
 } from "../../ticket-fields.js";
@@ -26,6 +28,7 @@ const verifyFieldApplied = async (
         `(still "${actual || noneText}"). ${hint}`,
     );
   }
+  return `${label}: ${actual}`;
 };
 
 // Type and parent changes open an interactive Jira wizard per ticket, so bulk updates leave them out.
@@ -240,8 +243,16 @@ export const registerUpdateTicket = (
       });
     }
 
+    const unread = new Set(Object.keys(fields));
+    if (body.update) unread.add("timetracking");
+    const saved = [];
+    const verify = async (check) => {
+      saved.push(await verifyFieldApplied(jira, ticket_id, check));
+      unread.delete(check.field);
+    };
+
     if (issue_type !== undefined) {
-      await verifyFieldApplied(jira, ticket_id, {
+      await verify({
         expected: issue_type,
         field: "issuetype",
         hint: 'For a change between two standard types, use the Jira UI "Move" action.',
@@ -251,7 +262,7 @@ export const registerUpdateTicket = (
     }
 
     if (parent_key !== undefined) {
-      await verifyFieldApplied(jira, ticket_id, {
+      await verify({
         expected: parent_key,
         field: "parent",
         hint: 'Only sub-tasks have a parent; to make it one, pass issue_type with a sub-task type (e.g. "Sub-task") together with parent_key.',
@@ -262,7 +273,7 @@ export const registerUpdateTicket = (
     }
 
     if (epic_key !== undefined) {
-      await verifyFieldApplied(jira, ticket_id, {
+      await verify({
         expected: epic_key,
         field: EPIC_LINK_FIELD,
         hint: "Epic Link can only be set on standard issue types (Story/Task/Bug), not on Sub-tasks or Epics themselves.",
@@ -272,7 +283,12 @@ export const registerUpdateTicket = (
       });
     }
 
-    return `${ticket_id} updated successfully`;
+    if (unread.size) {
+      saved.push(
+        await readBack(jira, ticket_id, [...unread], fields.description),
+      );
+    }
+    return `${ticket_id} updated successfully. Saved in Jira: ${saved.join("; ")}`;
   };
 
   defineTool(
@@ -284,7 +300,7 @@ export const registerUpdateTicket = (
         "sub-task type, or parent_key of an existing sub-task, goes through " +
         "Jira's Move/Convert wizards; converting to a sub-task needs parent_key. " +
         "It stops instead of deleting field values the new type cannot hold, " +
-        "unless allow_field_loss is true.",
+        `unless allow_field_loss is true. ${READ_BACK_NOTE}`,
       inputSchema: schema,
     },
     updateOne,
@@ -295,8 +311,7 @@ export const registerUpdateTicket = (
     server,
     "update_tickets",
     {
-      description:
-        "Apply the same field values (assignee, priority, labels, fix_versions, dates, estimates, epic_key, custom_fields) to several Jira tickets. Tickets are processed in order; a failure on one does not stop the rest, and the result lists each ticket's outcome. Use update_ticket for per ticket text or type changes.",
+      description: `Apply the same field values (assignee, priority, labels, fix_versions, dates, estimates, epic_key, custom_fields) to several Jira tickets. Tickets are processed in order; a failure on one does not stop the rest, and the result lists each ticket's outcome. Use update_ticket for per ticket text or type changes. ${READ_BACK_NOTE}`,
       inputSchema: schema.omit(BULK_OMIT).extend({
         ticket_ids: z
           .array(z.string())
