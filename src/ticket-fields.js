@@ -24,7 +24,7 @@ export const showValue = (v) => {
 export const READ_BACK_NOTE =
   "The result shows what Jira saved, so get_ticket is not needed to confirm it.";
 
-const clean = (text) => text.replace(/\r\n/g, "\n").trim();
+export const clean = (text) => text.replace(/\r\n/g, "\n").trim();
 
 export const textCheck = (sent, saved) => {
   if (typeof saved !== "string") return "saved text not returned";
@@ -33,27 +33,77 @@ export const textCheck = (sent, saved) => {
     : "saved text differs from the text sent";
 };
 
-// A failed read is reported, not thrown: the write went through, and an error would invite a second one.
-export const readBack = async (jira, ticket_id, ids, description) => {
+// Jira can answer 2xx to these and still ignore them (e.g. a sub-task conversion), so the saved value is compared.
+const IGNORABLE = {
+  issuetype: {
+    hint: 'For a change between two standard types, use the Jira UI "Move" action.',
+    label: "issue type",
+    none: "",
+  },
+  parent: {
+    hint: 'Only sub-tasks have a parent; to make it one, pass issue_type with a sub-task type (e.g. "Sub-task") together with parent_key.',
+    label: "parent",
+    none: "no parent",
+  },
+  [EPIC_LINK_FIELD]: {
+    hint: "Epic Link can only be set on standard issue types (Story/Task/Bug), not on Sub-tasks or Epics themselves.",
+    label: "Epic Link",
+    none: "no epic",
+  },
+};
+
+const nameOf = (v) => (typeof v === "string" ? v : (v?.name ?? v?.key));
+
+/**
+ * Throws when Jira ignored a sent field. A failed read is reported, not thrown: the write went through, and an error would invite a second one.
+ * @param {Function} jira
+ * @param {string} ticket_id
+ * @param {string[]} ids
+ * @param {Record<string, any>} [sent]
+ */
+export const readBack = async (jira, ticket_id, ids, sent = {}) => {
+  // A select sent as {id} has no name to compare.
+  const checked = ids.filter(
+    (id) => id in IGNORABLE && nameOf(sent[id]) !== undefined,
+  );
+  let ignored;
   try {
     const {fields, names} = await jira(
       "GET",
       `/issue/${ticket_id}?fields=${ids.join(",")}&expand=names`,
     );
-    const show = (id, value) =>
-      `${names?.[id] ?? id}: ${showValue(value) ?? "Not set"}`;
-    return ids
-      .map((id) => {
-        if (id === "description")
-          return `Description: ${textCheck(description, fields.description ?? "")}`;
-        if (id !== "timetracking") return show(id, fields[id]);
-        const {originalEstimate, remainingEstimate} = fields.timetracking ?? {};
-        return `${show("Original Estimate", originalEstimate)}; ${show("Remaining Estimate", remainingEstimate)}`;
-      })
-      .join("; ");
+    const saved = (id) => nameOf(fields[id]) ?? "";
+    // Jira matches type names and issue keys ignoring case, so "task" landing as "Task" is applied.
+    const lost = checked.find(
+      (id) => saved(id).toLowerCase() !== nameOf(sent[id]).toLowerCase(),
+    );
+    if (!lost) {
+      const show = (id, value) =>
+        `${names?.[id] ?? id}: ${showValue(value) ?? "Not set"}`;
+      return ids
+        .map((id) => {
+          if (checked.includes(id))
+            return `${IGNORABLE[id].label}: ${saved(id) || "Not set"}`;
+          if (id === "description")
+            return `Description: ${textCheck(sent.description, fields.description ?? "")}`;
+          if (id !== "timetracking") return show(id, fields[id]);
+          const {originalEstimate, remainingEstimate} =
+            fields.timetracking ?? {};
+          return `${show("Original Estimate", originalEstimate)}; ${show("Remaining Estimate", remainingEstimate)}`;
+        })
+        .join("; ");
+    }
+    const {hint, label, none} = IGNORABLE[lost];
+    ignored = `${ticket_id} was updated, but Jira did not apply the ${label} change (still "${saved(lost) || none}"). ${hint}`;
   } catch (err) {
-    return `the write went through, do not repeat it, but reading it back failed (${err.message})`;
+    const labels = checked.map((id) => IGNORABLE[id].label).join(" and ");
+    return (
+      `the write went through, do not repeat it, but reading it back failed (${err.message})` +
+      (labels &&
+        `; Jira may have ignored the new ${labels}, so check it with get_ticket, custom_fields ${JSON.stringify(checked)}`)
+    );
   }
+  throw new Error(ignored);
 };
 
 const SECONDS = /^(aggregate)?time(originalestimate|estimate|spent)$/;

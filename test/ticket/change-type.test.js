@@ -130,6 +130,59 @@ test("update_ticket says the type changed when the later field save fails", asyn
   );
 });
 
+test("update_ticket says the type changed when the parent move after it fails", async () => {
+  const {forms, sent} = fakeForms({
+    MoveSubTaskChooseOperation: {
+      html: page("MoveSubTaskType.jspa", "", "Finish"),
+    },
+    "MoveSubTaskParent!default": {status: 401},
+    "MoveSubTaskType.jspa": {done: true, redirected: true, status: 302},
+  });
+  const puts = [];
+  const server = fakeServer();
+  registerUpdateTicket(
+    server,
+    async (method, path, body) => {
+      if (method === "PUT") {
+        puts.push(body);
+        return null;
+      }
+      if (path === "/project/PROJ") {
+        return {
+          issueTypes: [
+            {id: "5", name: "Sub-task", subtask: true},
+            {id: "6", name: "QA Sub-Task", subtask: true},
+          ],
+        };
+      }
+      return {
+        fields: {
+          issuetype: {id: "5", name: "Sub-task", subtask: true},
+          parent: {key: "PROJ-5"},
+          project: {key: "PROJ"},
+          status: {name: "Open"},
+        },
+        id: "1001",
+      };
+    },
+    forms,
+  );
+  const result = await server.tools.get("update_ticket")({
+    issue_type: "QA Sub-Task",
+    parent_key: "PROJ-9",
+    summary: "New title",
+    ticket_id: "PROJ-1",
+  });
+
+  assert.equal(result.isError, true);
+  assert.equal(
+    result.content[0].text,
+    'PROJ-1: changed issue type to "QA Sub-Task", but the other fields were not saved: Change Parent form unavailable (HTTP 401); the parent was not changed',
+  );
+  assert.ok(sent.some((s) => s.url.includes("MoveSubTaskType.jspa")));
+  assert.deepEqual(puts, []);
+});
+
 test("update_ticket never finishes a type change that would delete field values", async () => {
   const wizard = convertWizard(
     "Type Sub-task Task Removed fields Severity Normal Removed",

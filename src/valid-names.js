@@ -12,6 +12,9 @@ const withValidNames = async (call, pattern, label, names) => {
   }
 };
 
+export const linkTypes = async (jira) =>
+  (await jira("GET", "/issueLinkType")).issueLinkTypes;
+
 export const withIssueTypes = (call, jira, project) =>
   // JQL: "... for the field 'issuetype'" (or 'type'); create/update: {"issuetype":"..."}.
   withValidNames(
@@ -33,13 +36,22 @@ const UNKNOWN_USER =
 const UNKNOWN_OPTION =
   /(?:The option '[^']+' for field|does not exist for the field) '(?!(?:issuetype|type|priority|assignee)')([^']+)'/;
 
-export const withJqlNames = (call, jira) =>
+const withJqlNames = (call, jira) =>
   withValidNames(
     () =>
       withValidNames(
         () =>
           withValidNames(
-            () => withIssueTypes(call, jira),
+            () =>
+              withValidNames(
+                () => withIssueTypes(call, jira),
+                /Issue link type '.+' could not be found/,
+                "link names (as linkedIssues takes them)",
+                async () =>
+                  (await linkTypes(jira))
+                    .flatMap((t) => [t.inward, t.outward])
+                    .map((n) => `"${n}"`),
+              ),
             /field 'priority'/,
             "priorities",
             async () => (await jira("GET", "/priority")).map((p) => p.name),
@@ -68,6 +80,19 @@ export const withJqlNames = (call, jira) =>
       ).results.map((r) => r.value);
     },
   );
+
+/**
+ * @param {Function} jira
+ * @param {{fields: string, jql: string, maxResults: number}} query
+ */
+export const searchIssues = (jira, {fields, jql, maxResults}) => {
+  const params = new URLSearchParams({
+    fields,
+    jql,
+    maxResults: String(maxResults),
+  });
+  return withJqlNames(() => jira("GET", `/search?${params}`), jira);
+};
 
 // Jira names the screen, not the fix, so callers kept retrying the same estimate.
 export const estimateHint = (message) =>

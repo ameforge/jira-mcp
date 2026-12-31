@@ -1,5 +1,6 @@
 import {z} from "zod";
 import {defineTool} from "../../define-tool.js";
+import {searchIssues} from "../../valid-names.js";
 
 const NOT_SHIPPED = /cancel|reject|duplicat|won't/i;
 
@@ -24,12 +25,11 @@ export const registerGenerateReleaseNotes = (server, jiraRequest) => {
       if (project) jql += ` AND project = ${project}`;
       jql += " ORDER BY issuetype ASC";
 
-      const params = new URLSearchParams({
+      const data = await searchIssues(jira, {
         fields: "summary,issuetype,status",
         jql,
-        maxResults: "200",
+        maxResults: 200,
       });
-      const data = await jira("GET", `/search?${params}`);
       // The Done category also holds work that never shipped; filtered here, not in JQL, for the same 400.
       // ponytail: name heuristic; list excluded statuses in config if it misses
       const issues = (data.issues || []).filter(

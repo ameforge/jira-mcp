@@ -26,7 +26,7 @@ export const moveSubtaskParent = async (jira, forms, ticketId, parentKey) => {
   );
   if (!form.token) {
     throw new Error(
-      `Change Parent form unavailable (HTTP ${form.status}); nothing was changed`,
+      `Change Parent form unavailable (HTTP ${form.status}); the parent was not changed`,
     );
   }
 

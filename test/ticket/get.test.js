@@ -380,9 +380,15 @@ test("get_ticket shows the custom fields asked for by name", async () => {
   assert.match(text, /^Root Cause: Not set$/m);
 });
 
-test("get_ticket takes ticket_key as another name for ticket_id", async () => {
-  const server = fakeServer();
+test("get_ticket takes the other names agents use for ticket_id", async () => {
   const paths = [];
+  let call;
+  // The schema drops a name it does not declare, so each call goes through it first.
+  const server = {
+    registerTool: (_name, {inputSchema}, handler) => {
+      call = (args) => handler(inputSchema.parse(args));
+    },
+  };
   registerGetTicket(server, async (_method, path) => {
     paths.push(path);
     return {
@@ -390,11 +396,12 @@ test("get_ticket takes ticket_key as another name for ticket_id", async () => {
       key: "PROJ-8",
     };
   });
-  const call = server.tools.get("get_ticket");
 
-  const text = (await call({ticket_key: "PROJ-8"})).content[0].text;
-  assert.match(text, /Key: PROJ-8/);
-  assert.match(paths[0], /^\/issue\/PROJ-8\?/);
+  for (const name of ["ticket_key", "key", "issue_key", "ticketId"]) {
+    const text = (await call({[name]: "PROJ-8"})).content[0].text;
+    assert.match(text, /Key: PROJ-8/, name);
+    assert.match(paths.pop(), /^\/issue\/PROJ-8\?/, name);
+  }
   const missing = await call({});
   assert.equal(missing.isError, true);
   assert.match(missing.content[0].text, /ticket_id is required/);

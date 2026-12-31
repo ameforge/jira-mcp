@@ -242,6 +242,8 @@ export const registerGetTicket = (
           .describe(
             "Include the ticket's worklogs with their IDs and WorklogPRO types (default false; one extra request plus one per worklog shown)",
           ),
+        issue_key: z.string().optional().describe("Same as ticket_id"),
+        key: z.string().optional().describe("Same as ticket_id"),
         ticket_id: z
           .string()
           .optional()
@@ -249,10 +251,12 @@ export const registerGetTicket = (
             "Jira issue key, e.g. PROJ-234, or several separated by commas",
           ),
         ticket_key: z.string().optional().describe("Same as ticket_id"),
+        ticketId: z.string().optional().describe("Same as ticket_id"),
       }),
     },
-    async ({ticket_key, ...rest}, jira) => {
-      const {ticket_id = ticket_key, ...opts} = rest;
+    async ({issue_key, key, ticket_key, ticketId, ...rest}, jira) => {
+      const {ticket_id = ticket_key ?? key ?? issue_key ?? ticketId, ...opts} =
+        rest;
       if (!ticket_id) throw new Error("ticket_id is required, e.g. PROJ-234");
       const keys = [
         ...new Set(

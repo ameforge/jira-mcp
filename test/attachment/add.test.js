@@ -26,6 +26,15 @@ test("jiraUpload posts multipart with the XSRF bypass header", async () => {
   assert.equal(await file.text(), "hi");
 });
 
+test("jiraUpload names the cause of a dropped connection", async () => {
+  globalThis.fetch = async () => {
+    throw new TypeError("fetch failed", {cause: {code: "ECONNRESET"}});
+  };
+  await assert.rejects(jiraUpload("PROJ-1", "a.txt", Buffer.from("hi")), {
+    message: "fetch failed (ECONNRESET)",
+  });
+});
+
 test("add_attachment uploads the file under its base name and rejects non-files", async () => {
   const dir = await mkdtemp(join(tmpdir(), "jira-mcp-"));
   const path = join(dir, "log.txt");

@@ -2,34 +2,14 @@ import {z} from "zod";
 import {runBatch} from "../../batch.js";
 import {defineTool} from "../../define-tool.js";
 import {
+  clean,
   EPIC_LINK_FIELD,
   READ_BACK_NOTE,
-  readBack,
   resolveCustomFields,
   START_DATE_FIELD,
 } from "../../ticket-fields.js";
-import {estimateHint, withIssueTypes} from "../../valid-names.js";
 import {formSession} from "../../web-form.js";
-import {changeTypeByWizard} from "./change-type.js";
-import {moveSubtaskParent} from "./move-subtask.js";
-
-// Jira REST silently ignores some field writes (e.g. sub-task conversions), so re-read and compare.
-const verifyFieldApplied = async (
-  jira,
-  ticket_id,
-  {expected, field, hint, label, noneText = "", readActual},
-) => {
-  const check = await jira("GET", `/issue/${ticket_id}?fields=${field}`);
-  const actual = readActual(check.fields);
-  // Jira matches type names and issue keys ignoring case, so "task" landing as "Task" is applied.
-  if (actual?.toLowerCase() !== expected.toLowerCase()) {
-    throw new Error(
-      `${ticket_id} was updated, but Jira did not apply the ${label} change ` +
-        `(still "${actual || noneText}"). ${hint}`,
-    );
-  }
-  return `${label}: ${actual}`;
-};
+import {saveTicket} from "./save.js";
 
 // Type and parent changes open an interactive Jira wizard per ticket, so bulk updates leave them out.
 const BULK_OMIT = /** @type {const} */ ({
@@ -145,6 +125,10 @@ export const registerUpdateTicket = (
   ) => {
     const fields = {};
 
+    // First, so the result names them first.
+    if (issue_type !== undefined) fields.issuetype = {name: issue_type};
+    if (parent_key !== undefined) fields.parent = {key: parent_key};
+    if (epic_key !== undefined) fields[EPIC_LINK_FIELD] = epic_key;
     if (summary !== undefined) fields.summary = summary;
     if (description !== undefined) fields.description = description;
     if (assignee !== undefined) {
@@ -158,13 +142,14 @@ export const registerUpdateTicket = (
         ((await jira("GET", `/issue/${ticket_id}?fields=description`)).fields
           .description ||
           "");
-      fields.description = `${existing}\n\n--- Implementation Notes ---\n${implementation_notes}`;
+      const notes = `--- Implementation Notes ---\n${implementation_notes}`;
+      // A call that timed out may have saved them, and its error says it is safe to retry.
+      fields.description = clean(existing).endsWith(clean(notes))
+        ? existing
+        : `${existing}\n\n${notes}`;
     }
 
-    if (issue_type !== undefined) fields.issuetype = {name: issue_type};
     if (priority !== undefined) fields.priority = {name: priority};
-    if (parent_key !== undefined) fields.parent = {key: parent_key};
-    if (epic_key !== undefined) fields[EPIC_LINK_FIELD] = epic_key;
     if (labels !== undefined) fields.labels = labels;
     if (fix_versions !== undefined) {
       fields.fixVersions = fix_versions.map((name) => ({name}));
@@ -203,92 +188,11 @@ export const registerUpdateTicket = (
       throw new Error("No fields provided to update");
     }
 
-    // REST rejects a type change to a sub-task type and ignores one from it, so that goes via the wizard.
-    // Wizards precede the PUT so "nothing was changed" stays true; type first: converting sets the parent.
-    const changed = [];
-    if (
-      issue_type !== undefined &&
-      (await changeTypeByWizard(
-        jira,
-        forms,
-        ticket_id,
-        issue_type,
-        parent_key,
-        allow_field_loss,
-      ))
-    ) {
-      delete fields.issuetype;
-      delete fields.parent;
-      changed.push(`issue type to "${issue_type}"`);
-    }
-    if (
-      parent_key !== undefined &&
-      (await moveSubtaskParent(jira, forms, ticket_id, parent_key))
-    ) {
-      changed.push(`parent to ${parent_key}`);
-    }
-
-    if (Object.keys(fields).length > 0 || body.update) {
-      await withIssueTypes(
-        () => jira("PUT", `/issue/${ticket_id}`, body),
-        jira,
-        ticket_id.replace(/-\d+$/, ""),
-      ).catch((err) => {
-        const hint = estimateHint(err.message);
-        if (hint) err.message += `\n${hint}`;
-        if (!changed.length) throw err;
-        throw new Error(
-          `${ticket_id}: changed ${changed.join(" and ")}, but the other fields were not saved: ${err.message}`,
-        );
-      });
-    }
-
-    const unread = new Set(Object.keys(fields));
-    if (body.update) unread.add("timetracking");
-    const saved = [];
-    const verify = async (check) => {
-      saved.push(await verifyFieldApplied(jira, ticket_id, check));
-      unread.delete(check.field);
-    };
-
-    if (issue_type !== undefined) {
-      await verify({
-        expected: issue_type,
-        field: "issuetype",
-        hint: 'For a change between two standard types, use the Jira UI "Move" action.',
-        label: "issue type",
-        readActual: (f) => f.issuetype.name,
-      });
-    }
-
-    if (parent_key !== undefined) {
-      await verify({
-        expected: parent_key,
-        field: "parent",
-        hint: 'Only sub-tasks have a parent; to make it one, pass issue_type with a sub-task type (e.g. "Sub-task") together with parent_key.',
-        label: "parent",
-        noneText: "no parent",
-        readActual: (f) => f.parent?.key,
-      });
-    }
-
-    if (epic_key !== undefined) {
-      await verify({
-        expected: epic_key,
-        field: EPIC_LINK_FIELD,
-        hint: "Epic Link can only be set on standard issue types (Story/Task/Bug), not on Sub-tasks or Epics themselves.",
-        label: "Epic Link",
-        noneText: "no epic",
-        readActual: (f) => f[EPIC_LINK_FIELD],
-      });
-    }
-
-    if (unread.size) {
-      saved.push(
-        await readBack(jira, ticket_id, [...unread], fields.description),
-      );
-    }
-    return `${ticket_id} updated successfully. Saved in Jira: ${saved.join("; ")}`;
+    const saved = await saveTicket(jira, forms, ticket_id, body, {
+      allow_field_loss,
+      epic_key,
+    });
+    return `${ticket_id} updated successfully. Saved in Jira: ${saved}`;
   };
 
   defineTool(

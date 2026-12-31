@@ -1,5 +1,6 @@
 import {z} from "zod";
 import {defineTool} from "../../define-tool.js";
+import {searchIssues} from "../../valid-names.js";
 import {worklogDates, worklogTypes} from "./worklog-pro.js";
 
 // The WorklogPRO clock log_work writes with, so a day here matches the day the worklog was logged for.
@@ -48,12 +49,12 @@ export const registerListWorklogs = (server, jiraRequest) => {
         : (a) => a?.key === me.key;
       // JQL worklogDate follows the Jira profile timezone, not JIRA_TIMEZONE, so search a day wider.
       // shortcut: one page of 100 issues, page through if a day ever spans more.
-      const params = new URLSearchParams({
+      const query = {
         fields: "summary",
         jql: `worklogAuthor = ${user ? `"${user}"` : "currentUser()"} AND worklogDate >= "${shiftDay(day, -1)}" AND worklogDate <= "${shiftDay(day, 1)}"`,
-        maxResults: "100",
-      });
-      const {issues = []} = (await jira("GET", `/search?${params}`)) ?? {};
+        maxResults: 100,
+      };
+      const {issues = []} = (await searchIssues(jira, query)) ?? {};
       const perIssue = await Promise.all(
         issues.map(async ({key}) => {
           const {worklogs = []} =

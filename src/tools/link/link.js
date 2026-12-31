@@ -1,6 +1,7 @@
 import {z} from "zod";
 import {runBatch} from "../../batch.js";
 import {defineTool} from "../../define-tool.js";
+import {linkTypes} from "../../valid-names.js";
 import {namesOf} from "./unlink.js";
 
 const inwardIssue = z
@@ -17,14 +18,14 @@ const linkType = z
 // The schema default does not run for a caller that skips validation.
 const resolveLinkType = async (jira, text = "Blocks") => {
   const want = text.trim().toLowerCase();
-  const {issueLinkTypes} = await jira("GET", "/issueLinkType");
-  const at = (i) => issueLinkTypes.find((t) => namesOf(t)[i] === want);
+  const types = await linkTypes(jira);
+  const at = (i) => types.find((t) => namesOf(t)[i] === want);
   const type = at(0) ?? at(2);
   if (type) return {swap: false, type};
   const inward = at(1);
   if (inward) return {swap: true, type: inward};
   throw new Error(
-    `Unknown link type "${text}". Valid link types: ${issueLinkTypes.map((t) => t.name).join(", ")}`,
+    `Unknown link type "${text}". Valid link types: ${types.map((t) => t.name).join(", ")}`,
   );
 };
 

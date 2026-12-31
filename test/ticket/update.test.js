@@ -37,7 +37,7 @@ test("update_ticket succeeds when Jira applies the requested parent", async () =
   assert.deepEqual(calls, [
     "GET /issue/PROJ-1?fields=parent",
     "PUT /issue/PROJ-1",
-    "GET /issue/PROJ-1?fields=parent",
+    "GET /issue/PROJ-1?fields=parent&expand=names",
   ]);
 });
 
@@ -149,27 +149,53 @@ test("update_ticket appends implementation notes to a description sent in the sa
   ]);
 });
 
+test("update_ticket does not append the same implementation notes again on a retry", async () => {
+  const server = fakeServer();
+  let saved = "Base";
+  let puts = 0;
+  registerUpdateTicket(server, async (method, _path, body) => {
+    if (method === "GET") return {fields: {description: saved}};
+    saved = body.fields.description.replace(/\r?\n/g, "\r\n");
+    if (++puts > 1) return null;
+    throw new Error("Jira did not answer within 30s; safe to retry");
+  });
+  const append = (implementation_notes) =>
+    server.tools.get("update_ticket")({
+      implementation_notes,
+      ticket_id: "PROJ-1",
+    });
+
+  assert.equal((await append("Done")).isError, true);
+  assert.equal((await append("Done")).isError, undefined);
+  await append("More");
+  assert.equal(
+    saved.replaceAll("\r\n", "\n"),
+    "Base\n\n--- Implementation Notes ---\nDone\n\n--- Implementation Notes ---\nMore",
+  );
+});
+
 test("update_ticket succeeds when Jira applies the requested Epic Link", async () => {
   const server = fakeServer();
   const calls = [];
   const fakeJira = async (method, path) => {
     calls.push(`${method} ${path}`);
     if (method === "PUT") return null;
-    return {fields: {customfield_10001: "PROJ-9"}};
+    return {fields: {customfield_10001: "PROJ-9", labels: ["ui"]}};
   };
   registerUpdateTicket(server, fakeJira);
 
   const result = await server.tools.get("update_ticket")({
     epic_key: "PROJ-9",
+    labels: ["ui"],
     ticket_id: "PROJ-1",
   });
   assert.equal(
     result.content[0].text,
-    "PROJ-1 updated successfully. Saved in Jira: Epic Link: PROJ-9",
+    "PROJ-1 updated successfully. Saved in Jira: Epic Link: PROJ-9; labels: ui",
   );
   assert.deepEqual(calls, [
     "PUT /issue/PROJ-1",
-    "GET /issue/PROJ-1?fields=customfield_10001",
+    "GET /issue/PROJ-1?fields=customfield_10001,labels&expand=names",
   ]);
 });
 
@@ -382,9 +408,11 @@ test("update_ticket keeps the original estimate when it sets the remaining one",
 
 const updateWith = async (args, readSaved) => {
   const server = fakeServer();
-  registerUpdateTicket(server, async (method) =>
-    method === "GET" ? readSaved() : null,
-  );
+  registerUpdateTicket(server, async (method, path) => {
+    if (path.endsWith("/editmeta"))
+      return {fields: {customfield_10001: {name: "Team"}}};
+    return method === "GET" ? readSaved() : null;
+  });
   return server.tools.get("update_ticket")({ticket_id: "PROJ-1", ...args});
 };
 
@@ -419,14 +447,44 @@ test("update_ticket says when Jira holds a different description", async () => {
   assert.match(result.content[0].text, /Description: saved text differs/);
 });
 
-test("update_ticket still succeeds when the saved values cannot be read back", async () => {
-  const result = await updateWith({summary: "New title"}, () => {
-    throw new Error("Jira API 503");
+for (const [args, unconfirmed] of [
+  [{summary: "New title"}, ""],
+  [
+    {description: "New text", epic_key: "PROJ-9"},
+    '; Jira may have ignored the new Epic Link, so check it with get_ticket, custom_fields ["customfield_10001"]',
+  ],
+]) {
+  test(`update_ticket still succeeds when ${Object.keys(args)} cannot be read back`, async () => {
+    const result = await updateWith(args, () => {
+      throw new Error("Jira API 503");
+    });
+    // An error here would invite a second write of a change that went through.
+    assert.equal(result.isError, undefined);
+    assert.equal(
+      result.content[0].text,
+      `PROJ-1 updated successfully. Saved in Jira: the write went through, do not repeat it, but reading it back failed (Jira API 503)${unconfirmed}`,
+    );
   });
-  // An error here would invite a second write of a change that went through.
-  assert.equal(result.isError, undefined);
+}
+
+// On a Jira without JIRA_EPIC_LINK_FIELD set, the default ID can belong to another field.
+test("update_ticket compares the Epic Link field only for epic_key", async () => {
+  const result = await updateWith({custom_fields: {Team: "42"}}, () => ({
+    fields: {customfield_10001: {id: "42", name: "Core"}},
+    names: {customfield_10001: "Team"},
+  }));
   assert.equal(
     result.content[0].text,
-    "PROJ-1 updated successfully. Saved in Jira: the write went through, do not repeat it, but reading it back failed (Jira API 503)",
+    "PROJ-1 updated successfully. Saved in Jira: Team: Core",
+  );
+});
+
+test("update_ticket counts a cleared Epic Link as applied", async () => {
+  const result = await updateWith({epic_key: ""}, () => ({
+    fields: {customfield_10001: null},
+  }));
+  assert.equal(
+    result.content[0].text,
+    "PROJ-1 updated successfully. Saved in Jira: Epic Link: Not set",
   );
 });

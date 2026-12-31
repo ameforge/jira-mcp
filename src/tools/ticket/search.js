@@ -7,7 +7,7 @@ import {
   START_DATE_FIELD,
   showValue,
 } from "../../ticket-fields.js";
-import {withJqlNames} from "../../valid-names.js";
+import {searchIssues} from "../../valid-names.js";
 
 const DEFAULT_COLUMNS = [
   {id: "summary", label: "Summary"},
@@ -62,15 +62,11 @@ export const registerSearchTickets = (server, jiraRequest) => {
       const columns = fields?.length
         ? (await fieldsByName(jira, fields)).filter((c) => c.id !== "issuekey")
         : DEFAULT_COLUMNS;
-      const params = new URLSearchParams({
+      const data = await searchIssues(jira, {
         fields: [...new Set(columns.map((c) => c.id))].join(","),
         jql,
-        maxResults: String(max_results),
+        maxResults: max_results,
       });
-      const data = await withJqlNames(
-        () => jira("GET", `/search?${params}`),
-        jira,
-      );
       if (!data.issues?.length) return "No issues found";
 
       const rows = data.issues.map(({fields: f = {}, key}) => ({
