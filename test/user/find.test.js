@@ -22,3 +22,21 @@ test("find_user searches by username and leads each line with the username assig
     "namcp | Chu Phuong Nam | n@x.test\noldnam | Old Nam (inactive)",
   );
 });
+
+test("find_user without a query returns the current user", async () => {
+  const requests = [];
+  let call;
+  // Parsed here because fakeServer skips the schema, and a required query would block this call.
+  const server = {
+    registerTool: (_name, {inputSchema}, handler) => {
+      call = (args) => handler(inputSchema.parse(args));
+    },
+  };
+  registerFindUser(server, async (...req) => {
+    requests.push(req);
+    return {displayName: "Le An", emailAddress: "a@x.test", name: "an.le"};
+  });
+  const result = await call({});
+  assert.deepEqual(requests, [["GET", "/myself"]]);
+  assert.equal(result.content[0].text, "an.le | Le An | a@x.test");
+});
