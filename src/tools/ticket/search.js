@@ -5,7 +5,6 @@ import {
   fieldsByName,
   SPRINT_FIELD,
   START_DATE_FIELD,
-  STORY_POINTS_FIELD,
   showValue,
 } from "../../ticket-fields.js";
 import {withJqlNames} from "../../valid-names.js";
@@ -23,14 +22,8 @@ const DEFAULT_COLUMNS = [
     label: "Original Estimate",
     pick: (v) => v?.originalEstimate,
   },
-  {id: STORY_POINTS_FIELD, label: "Story Points"},
-  {
-    id: "timetracking",
-    label: "Remaining Estimate",
-    pick: (v) => v?.remainingEstimate,
-  },
-  {id: "timetracking", label: "Time Spent", pick: (v) => v?.timeSpent},
-  {id: SPRINT_FIELD, label: "Sprint"},
+  {id: "issuetype", label: "Type"},
+  {id: "labels", label: "Labels"},
 ];
 
 const cell = ({id, pick}, fields) => {
@@ -44,13 +37,13 @@ export const registerSearchTickets = (server, jiraRequest) => {
     "search_tickets",
     {
       description:
-        "Search Jira tickets using JQL query language. Shows status, assignee, priority, parent, dates, estimates, time spent, story points and sprint; pass fields for other columns. For the tickets of a sprint use JQL sprint = <id> (IDs come from list_sprints). Before adding up points or time, set max_results to cover every issue found. Jira may reject ORDER BY parent; sort by key instead.",
+        "Search Jira tickets using JQL query language. Shows summary, status, assignee, priority, parent, start and due date, original estimate, type and labels. For story points, sprint, time spent or any other column, pass fields. For the tickets of a sprint use JQL sprint = <id> (IDs come from list_sprints). Before adding up points or time, set max_results to cover every issue found. Jira may reject ORDER BY parent; sort by key instead.",
       inputSchema: z.object({
         fields: z
           .array(z.string())
           .optional()
           .describe(
-            'Show only the key and these fields, by name or ID, e.g. ["Fix Version/s", "customfield_10006"]. To add up time, use timeoriginalestimate, timeestimate and timespent (seconds); the aggregatetime... fields also include subtasks, so adding a parent to its subtasks counts them twice',
+            'Show only the key and these fields, by name or ID, e.g. ["Summary", "Assignee", "Story Points", "Sprint"]. To add up time, use timeoriginalestimate, timeestimate and timespent (seconds); the aggregatetime... fields also include subtasks, so adding a parent to its subtasks counts them twice',
           ),
         jql: z
           .string()

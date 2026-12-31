@@ -79,36 +79,26 @@ test("search_tickets reports an empty result set", async () => {
 const sprint = (id, state, endDate) =>
   `com.atlassian.greenhopper.service.sprint.Sprint@1f[id=${id},rapidViewId=2,state=${state},name=S${id},startDate=2026-11-02T05:00:00.000Z,endDate=${endDate}T12:00:00.000Z,completeDate=<null>,sequence=${id},goal=]`;
 
-test("search_tickets shows points and the sprint each ticket is in now", async () => {
+test("search_tickets shows the type and labels by default", async () => {
   const call = search([
-    issue("PROJ-1", {
-      customfield_10000: [
-        sprint(12, "ACTIVE", "2026-11-13"),
-        // Closed early: its planned end is past the active sprint's.
-        sprint(11, "CLOSED", "2026-11-20"),
-      ],
-      customfield_10006: 0,
-    }),
-    issue("PROJ-2", {
-      customfield_10000: [
-        sprint(11, "CLOSED", "2026-10-30"),
-        sprint(10, "CLOSED", "2026-10-16"),
-      ],
-    }),
+    issue("PROJ-1", {issuetype: {name: "Bug"}, labels: ["be", "r1"]}),
+    issue("PROJ-2", {issuetype: {name: "Story"}, labels: []}),
   ]);
   const text = (await call({jql: "project = PROJ"})).content[0].text;
 
   assert.match(
     text,
-    /^PROJ-1 \| S-PROJ-1 \| Open \| Unassigned \| 0 \| S12 \(12, active, 2026-11-02 to 2026-11-13\)$/m,
+    /^PROJ-1 \| S-PROJ-1 \| Open \| Unassigned \| Bug \| be, r1$/m,
   );
   assert.match(
     text,
-    /^PROJ-2 \| S-PROJ-2 \| Open \| Unassigned \| - \| S11 \(11, closed, 2026-11-02 to 2026-10-30\)$/m,
+    /^PROJ-2 \| S-PROJ-2 \| Open \| Unassigned \| Story \| -$/m,
   );
 });
 
 const FIELD_LIST = [
+  {id: "customfield_10000", name: "Sprint"},
+  {id: "customfield_10006", name: "Story Points"},
   {id: "customfield_10501", name: "Original Estimate"},
   {id: "timeoriginalestimate", name: "Original Estimate"},
   {id: "customfield_10106", name: "Velocity Points"},
@@ -131,6 +121,37 @@ const searchFields = async (fields, issues) => {
   });
   return {asked, result, text: result.content[0].text};
 };
+
+test("search_tickets shows points and the sprint each ticket is in now", async () => {
+  const {text} = await searchFields(
+    ["Story Points", "Sprint"],
+    [
+      issue("PROJ-1", {
+        customfield_10000: [
+          sprint(12, "ACTIVE", "2026-11-13"),
+          // Closed early: its planned end is past the active sprint's.
+          sprint(11, "CLOSED", "2026-11-20"),
+        ],
+        customfield_10006: 0,
+      }),
+      issue("PROJ-2", {
+        customfield_10000: [
+          sprint(11, "CLOSED", "2026-10-30"),
+          sprint(10, "CLOSED", "2026-10-16"),
+        ],
+      }),
+    ],
+  );
+
+  assert.match(
+    text,
+    /^PROJ-1 \| 0 \| S12 \(12, active, 2026-11-02 to 2026-11-13\)$/m,
+  );
+  assert.match(
+    text,
+    /^PROJ-2 \| - \| S11 \(11, closed, 2026-11-02 to 2026-10-30\)$/m,
+  );
+});
 
 test("search_tickets returns exactly the fields asked for, by name or ID", async () => {
   const {asked, text} = await searchFields(
