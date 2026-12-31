@@ -54,3 +54,19 @@ test("list_sprints reads every page of boards and sprints", async () => {
   const result = await server.tools.get("list_sprints")({project: "PROJ"});
   assert.equal(result.content[0].text, "41 | S12 | active\n42 | S13 | future");
 });
+
+test("list_sprints lists closed sprints when asked", async () => {
+  const server = fakeServer();
+  const routes = {
+    [`${AGILE}/board?projectKeyOrId=PROJ`]: {values: [{id: 2, type: "scrum"}]},
+    [`${AGILE}/board/2/sprint?state=closed`]: {
+      values: [{id: 40, name: "S11", state: "closed"}],
+    },
+  };
+  registerListSprints(server, async (_method, path) => routes[path]);
+  const result = await server.tools.get("list_sprints")({
+    project: "PROJ",
+    state: ["closed"],
+  });
+  assert.equal(result.content[0].text, "40 | S11 | closed");
+});

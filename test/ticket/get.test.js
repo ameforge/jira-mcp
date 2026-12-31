@@ -5,7 +5,9 @@ import {fakeServer} from "../helpers/fake-server.js";
 
 const FIELDS =
   "summary,status,issuetype,parent,assignee,reporter,priority,duedate,timetracking," +
-  "labels,description,subtasks,attachment,customfield_11300";
+  "labels,description,subtasks,attachment,customfield_11300," +
+  "components,fixVersions,created,updated,resolutiondate,customfield_10006,customfield_10000," +
+  "aggregatetimeoriginalestimate,aggregatetimeestimate,aggregatetimespent";
 
 test("get_ticket formats issue fields without hitting live Jira", async () => {
   const server = fakeServer();
@@ -396,4 +398,56 @@ test("get_ticket takes ticket_key as another name for ticket_id", async () => {
   const missing = await call({});
   assert.equal(missing.isError, true);
   assert.match(missing.content[0].text, /ticket_id is required/);
+});
+
+test("get_ticket shows points, sprint, time and dates, and keeps a zero", async () => {
+  const server = fakeServer();
+  registerGetTicket(server, async () => ({
+    fields: {
+      aggregatetimeestimate: 0,
+      aggregatetimeoriginalestimate: 5400,
+      aggregatetimespent: null,
+      components: [{name: "API"}, {name: "Web"}],
+      created: "2026-11-01T04:06:50.000+0000",
+      customfield_10000: [
+        "com.atlassian.greenhopper.service.sprint.Sprint@1f[id=41,rapidViewId=2,state=CLOSED,name=Sprint 12, part 2,startDate=2026-11-02T05:00:00.000Z,endDate=2026-11-13T12:00:00.000Z,completeDate=<null>,sequence=41,goal=ship, then rest]",
+        "com.atlassian.greenhopper.service.sprint.Sprint@2f[id=42,rapidViewId=2,state=FUTURE,name=Sprint 13,startDate=<null>,endDate=<null>,completeDate=<null>,sequence=42,goal=<null>]",
+      ],
+      customfield_10006: 0,
+      fixVersions: [{name: "1.2"}],
+      resolutiondate: null,
+      status: {name: "Open"},
+      subtasks: [{fields: {summary: "Child"}, key: "PROJ-10"}],
+      summary: "Parent ticket",
+      timetracking: {
+        originalEstimate: "1h",
+        remainingEstimate: "0m",
+        timeSpent: "2h",
+      },
+      updated: "2026-11-03T04:06:50.000+0000",
+    },
+    key: "PROJ-9",
+  }));
+  const text = (await server.tools.get("get_ticket")({ticket_id: "PROJ-9"}))
+    .content[0].text;
+  assert.equal(
+    text,
+    [
+      "Key: PROJ-9",
+      "Summary: Parent ticket",
+      "Status: Open",
+      "Assignee: Unassigned",
+      "Story Points: 0",
+      "Sprint: Sprint 12, part 2 (41, closed, 2026-11-02 to 2026-11-13), Sprint 13 (42, future)",
+      "Original Estimate: 1h",
+      "Remaining Estimate: 0m",
+      "Time Spent: 2h",
+      "Total with subtasks: estimated 1.5h, remaining 0h, spent not set",
+      "Components: API, Web",
+      "Fix Versions: 1.2",
+      "Created: 2026-11-01",
+      "Updated: 2026-11-03",
+      "Subtasks:\n  - PROJ-10: Child",
+    ].join("\n"),
+  );
 });

@@ -3,8 +3,10 @@ import {runBatch} from "../../batch.js";
 import {defineTool} from "../../define-tool.js";
 import {jiraDownload} from "../../jira-client.js";
 import {
-  customFieldsByName,
+  fieldsByName,
+  SPRINT_FIELD,
   START_DATE_FIELD,
+  STORY_POINTS_FIELD,
   showValue,
 } from "../../ticket-fields.js";
 import {worklogTypes} from "../worklog/worklog-pro.js";
@@ -113,12 +115,14 @@ const readTicket = async (
 ) => {
   // shortcut: re-reads /field per ticket in a batch; hoist it if batches of custom fields get slow.
   const custom = custom_fields.length
-    ? await customFieldsByName(jira, custom_fields)
+    ? await fieldsByName(jira, custom_fields)
     : [];
   // Without ?fields= Jira returns every field, inline comments and worklogs included.
   const fields = [
     "summary,status,issuetype,parent,assignee,reporter,priority,duedate,timetracking",
     `labels,description,subtasks,attachment,${START_DATE_FIELD}`,
+    `components,fixVersions,created,updated,resolutiondate,${STORY_POINTS_FIELD},${SPRINT_FIELD}`,
+    "aggregatetimeoriginalestimate,aggregatetimeestimate,aggregatetimespent",
     include_comments ? "comment" : null,
     ...custom.map((c) => c.id),
   ]
@@ -131,6 +135,8 @@ const readTicket = async (
     .join("\n");
   // Unset fields are omitted, not printed as "Not set": the caller pays tokens for every line.
   const line = (label, value) => (value ? `${label}: ${value}` : null);
+  const hours = (seconds) =>
+    seconds == null ? "not set" : `${+(seconds / 3600).toFixed(2)}h`;
   const attachments = f.attachment || [];
   const images = include_images
     ? await fetchImages(attachments, download, image_limit)
@@ -153,10 +159,21 @@ const readTicket = async (
     line("Priority", f.priority?.name),
     line("Start Date", f[START_DATE_FIELD]),
     line("Due Date", f.duedate),
+    line("Story Points", showValue(f[STORY_POINTS_FIELD])),
+    line("Sprint", showValue(f[SPRINT_FIELD])),
     line("Original Estimate", f.timetracking?.originalEstimate),
+    line("Remaining Estimate", f.timetracking?.remainingEstimate),
+    line("Time Spent", f.timetracking?.timeSpent),
+    subtasks &&
+      `Total with subtasks: estimated ${hours(f.aggregatetimeoriginalestimate)}, remaining ${hours(f.aggregatetimeestimate)}, spent ${hours(f.aggregatetimespent)}`,
     line("Labels", (f.labels || []).join(", ")),
+    line("Components", showValue(f.components)),
+    line("Fix Versions", showValue(f.fixVersions)),
+    line("Created", f.created?.slice(0, 10)),
+    line("Updated", f.updated?.slice(0, 10)),
+    line("Resolved", f.resolutiondate?.slice(0, 10)),
     // Asked-for fields print even when empty, so "not set" is not mistaken for "not read".
-    ...custom.map((c) => `${c.name}: ${showValue(f[c.id]) ?? "Not set"}`),
+    ...custom.map((c) => `${c.label}: ${showValue(f[c.id]) ?? "Not set"}`),
     f.description ? `Description:\n${f.description}` : null,
     subtasks ? `Subtasks:\n${subtasks}` : null,
     include_comments ? formatComments(f.comment) : null,
@@ -192,12 +209,14 @@ export const registerGetTicket = (
     "get_ticket",
     {
       description:
-        "Get full details of a Jira ticket by its key, or of several tickets at once with comma-separated keys (e.g. after search_tickets). Ask for the comments, worklogs, images or custom fields you will need in the first call: a second call returns the whole ticket again. For a single comment (a ?focusedCommentId= link), use get_comment instead.",
+        "Get full details of a Jira ticket by its key, or of several tickets at once with comma-separated keys (e.g. after search_tickets), including story points, sprint, estimates, time spent and dates; fields with no value are left out. Ask for the comments, worklogs, images or custom fields you will need in the first call: a second call returns the whole ticket again. For a single comment (a ?focusedCommentId= link), use get_comment instead.",
       inputSchema: z.object({
         custom_fields: z
           .array(z.string())
           .optional()
-          .describe('Custom field names to show, e.g. ["Defect Origin"]'),
+          .describe(
+            'More fields to show, by name or ID, e.g. ["Defect Origin", "customfield_10006"]',
+          ),
         image_limit: z
           .number()
           .int()
